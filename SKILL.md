@@ -26,11 +26,11 @@ macOS/Linux 示例，替换为用户提供的真实地址：
 
 HTTP 默认支持，适用于用户的实验室内网；HTTP 会明文传输凭证。HTTPS 正常校验证书，内部 CA 使用 `--ca-bundle '/本机证书路径'`，不跳过验证。安装器显示进度并校验 SHA256；下载缺包或失败时报告问题，不回退到 Git/Python 安装。服务器需要部署现有终端 API 和客户端发布包，skill 不代替管理员改配置。
 
-验证码选项需要 CLI 0.5.0+ 和门户终端接口支持，具体先看 `orbit login --help`；主项目 `9172b9d` 已提供该接口，旧部署仍可能需要维护者升级，不回退到密码登录。
+本说明对应 CLI 0.7.0；`orbit --version` 更低时先请用户 `orbit update`。`jobs submit`、`images publish`、`status`、`queue` 等命令在旧版里不存在。验证码登录需要 CLI 0.5.0+，具体先看 `orbit login --help`；旧门户不支持终端验证码接口时请维护者升级，不回退到密码登录。
 
 登录由用户本人在真实终端执行 `orbit login --username 用户名`：请求发送飞书验证码，再隐藏输入四位验证码。受控分步流程先 `orbit login --username 用户名 --send-code`，收到验证码后用 `--code-stdin` 验证已有验证码；不要把验证码放进命令行或聊天。不要再要求密码；不读取、复制或输出 `auth.json`，不使用浏览器 Cookie。
 
-通过 `orbit whoami --json` 检查身份；已有有效终端凭证继续使用，按服务器返回时间到期，默认七天且不自动续期。验证码登录需要门户提供专用终端接口；若 CLI 报 `otp_not_supported`，让主项目维护者接入接口，不回退到密码、不修改用户密码，也不要声称仅有网页验证码就已完成 CLI 登录。
+通过 `orbit whoami --json` 检查身份；已有有效终端凭证继续使用，按服务器返回时间到期，默认七天且不自动续期。若 CLI 报 `otp_not_supported`，说明所连门户版本过旧，让管理员升级门户，不回退到密码、不修改用户密码。
 
 ## 容器环境与存储
 
@@ -49,7 +49,10 @@ conda activate /opt/miniconda3/envs/myenv
 - 日常使用普通用户。安装系统包/CUDA toolkit 时，在容器内执行 `unshare -Ur --map-root-user bash`，再运行 `apt-get update` / `apt-get install ...`；`whoami` 显示的 root 仅限用户命名空间，不是宿主机 root，`exit` 返回普通用户。新基础镜像的 `su` 函数也是该命名空间的便捷包装；不要索取 root 密码或依赖传统 setuid `su` / `sudo`。
 - 普通用户的 `apt-get update` 可能成功，因为展开的 rootfs 归用户所有；安装包所用的 `dpkg` 仍需上述 root shell。
 - `/share/home/<用户名>` 只放代码和小型配置，计入 NFS 配额；大型数据集、checkpoint 和大量结果使用站点提供的存储，数据优先从只读 NAS `/mnt/nas/...` 直接读取，不要整份复制到 home，也不要塞进容器 rootfs。
-- 单个个人镜像默认上限 **30 GiB**（管理员可调整）；**到期自动保存默认关闭，到期直接停机**。需要保留环境时提前手动保存，不要指望退出 CLI、停机或重启会保留未保存的环境修改。
+- 部分节点（如 4090、pro6000）在容器内挂载本地缓存盘 `/data`：读写快、只在本节点有效、不备份，长期未访问的文件会被自动清理；要复用同一份缓存需用 `--node` 指定同一节点。
+- 某台 NAS 不可用时，申请仍会成功，但对应 `/mnt/nas/...` 目录本次不挂载：创建结果的 `skipped_mounts` 和 `orbit instances logs ID` 的门户事件会列出这些目录，NAS 恢复后重新启动即可。
+- 每人在每台节点上所有容器的根目录合计有空间上限，写满报 `Disk quota exceeded`；大文件放 `/data`、NAS 或家目录。
+- 个人镜像有单个大小上限和每人个数上限（由管理员设置，默认 30 GiB、10 个；满额后只能覆盖同名镜像，先删除不用的镜像）。**到期自动保存默认关闭，到期直接停机**，门户会在到期前约 1 小时飞书提醒。需要保留环境时提前手动保存，不要指望退出 CLI、停机或重启会保留未保存的环境修改。
 
 ## 查询与申请
 
@@ -67,7 +70,19 @@ orbit quota --json
 orbit instances list --json
 ```
 
-申请使用用户需求中的名称、套餐、镜像、账户和时长，具体参数以 `orbit instances create --help` 为准。任务名 3–20 个字符，同一用户下不区分大小写且不能重复；停止任务不会释放名称。创建、重启和保存镜像会产生真实集群操作，应在用户请求授权的范围内执行。
+申请使用用户需求中的名称、套餐、镜像、账户和时长，具体参数以 `orbit --help` 为准；默认自动调度，只有用户要求时才用 `--node` 指定节点。任务名 3–20 个字符，同一用户下不区分大小写；排队、运行或正在保存的同名任务存在时不能再用这个名字，已停止的同名记录会在新申请成功时被替换（旧记录和它的操作日志一并删除）。创建、提交作业、重启和保存镜像会产生真实集群操作，应在用户请求授权的范围内执行。
+
+镜像用 `orbit images list` 查到的名称或完整路径；其他用户公开的镜像写 `作者/镜像名` 或完整路径（旧版门户的列表里没有这类镜像，可用网页「镜像管理」上的完整路径，由服务器校验）。
+
+不需要登录容器的批量任务用「提交作业」：
+
+```bash
+orbit jobs submit --name 任务名 --plan 套餐ID --image 镜像 --hours N --command-file run.sh --json
+orbit instances wait ID --until terminal --timeout 秒数 --json
+orbit instances logs ID --lines 300 --json
+```
+
+指令在所选镜像里用 bash 执行，任意一条失败立即停止，执行完自动结束；也可用 `--command '指令'` 或 `--command-file -`（标准输入）。最多 8000 个字符，长脚本放家目录、指令里只写 `bash 路径`。作业没有 SSH、不占端口、不能保存镜像，结果写到家目录、NAS 或 `/data`；`instances show` 显示退出码。要重新运行就再次 `jobs submit`。
 
 后续操作使用创建结果中的门户实例 **id**，不是 Slurm `job_id`：
 
@@ -81,7 +96,7 @@ orbit instances wait ID --until saved --timeout 1800 --json
 
 把 `ID` 换成实际门户实例 id。SSH 连接使用已登记公钥对应的本机私钥，私钥不上传平台。
 
-### 占用与排队判断（CLI 0.6.0+）
+### 占用与排队判断
 
 - `orbit status --json` 汇总全体节点和**当前用户**申请：`cluster` 为节点原始数据，`instances` 为自己的资源，`scope: current_user` 指申请列表。两次查询可能有时间差；旧 CLI 没有该命令时分别用 `nodes` 与 `instances list`，不要假定所有节点仅供当前用户使用。
 - `orbit nodes --json` 查看 `partitions`、`state`、`avail`、`reason`、`gres_total/used/free`、CPU 和内存余量；`--details` 展开完整字段。卡数是 Slurm 分配量，不是 GPU 利用率。`null`/文本 `—` 是未知，不算作 0；查询失败不能解读为没有占用。
@@ -91,7 +106,8 @@ orbit instances wait ID --until saved --timeout 1800 --json
 
 ## 写操作与恢复
 
-- 停机、删除资源/镜像/公钥、强制覆盖镜像等操作在用户已经授权后使用 `--yes`，不要把查询请求当作写操作授权。授权已经明确时无需重复询问。
+- 停机、删除资源/镜像/公钥、强制覆盖镜像、公开镜像（`images publish`，所有用户都能读取镜像里的文件）等操作在用户已经授权后使用 `--yes`，不要把查询请求当作写操作授权。授权已经明确时无需重复询问。`images unpublish` 取消公开，不需要 `--yes`。
+- `instances wait --until saved` 只在门户报告「已保存个人镜像」时成功；保存失败、因门户重启中断都返回退出码 1，此时如需保留环境请重新保存。
 - 手动停机不会自动保存环境。用户需要保留修改时，先保存镜像并确认成功；保存不包含进程、内存和挂载数据。
 - 重启使用原镜像并重新分配 SSH 端口，不恢复未保存的修改。退出 CLI 不会停止任务。
 - 写请求超时后先查询任务、镜像、日志，判断是否已成功，不盲目重试创建、重启或镜像导出。
