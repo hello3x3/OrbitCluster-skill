@@ -2,7 +2,7 @@
 
 面向 Codex / Claude Code 的 OrbitCluster 用户操作说明。版本源为 `VERSION`，入口为 `SKILL.md`。
 
-当前版本为 **1.6.0**，对应 CLI **0.7.0**：在 1.5.0（集群总览 `orbit status`、我的排队 `orbit queue`）基础上，补充「提交作业」`orbit jobs submit`、其他用户公开的镜像与镜像公开、节点本地 `/data`、NAS 跳过挂载、容器空间与镜像个数上限。主项目已提供终端飞书验证码接口。
+当前版本为 **1.7.0**，对应 CLI **0.7.0**：存储说明改为通用规则，集群专属的目录、读写权限、清理规则和节点网速由门户按站点配置生成并附在 `SKILL.md` 末尾（「本集群的目录与网络」一节，只有从门户安装的副本才有）。1.6.0 补充了 `orbit jobs submit`、镜像公开和他人公开镜像，1.5.0 补充了 `orbit status`、`orbit queue`。
 
 `orbit status`、`orbit queue` 使用现有 `/api/terminal/v1/nodes`、`/instances` 接口，申请列表仅限当前用户。当前接口未提供精确排队名次、等待原因或预计启动时间；skill 明确禁止从列表顺序或空卡数猜测这些信息。
 
@@ -27,7 +27,7 @@ orbit update --check
 2. 在 **OrbitCluster-CLI 仓库根目录**运行 `git submodule update --remote skills/orbitcluster`，提交并推送子模块指针。
 3. 在 **OrbitCluster 主仓库根目录**运行 `git submodule update --remote terminal` 和 `git submodule update --init --recursive`，重新 `mvn -f oa/cluster-portal/pom.xml clean verify` 并打包部署门户，提交 `terminal` 指针。
 
-Maven 从两级子模块打包 skill 文档与版本；门户据此生成 skill 清单。仅更新 skill 不要求重新编译 CLI。若 CLI 源码也变更，则必须递增 CLI 版本并重新生成、部署对应安装包。推送 GitHub 本身不会更新已部署门户或用户文件。
+Maven 从两级子模块打包 skill 文档与版本；门户据此生成 skill 清单。仅更新 skill 不要求重新编译 CLI。集群专属内容不写进本仓库，改门户站点配置（`EXTRA_MOUNTS`、`MOUNT_NOTE`、`NODE_LINK_MBPS`、`STORAGE_NOTE`）即可，已安装的副本会在每日检查时更新。若 CLI 源码也变更，则必须递增 CLI 版本并重新生成、部署对应安装包。推送 GitHub 本身不会更新已部署门户或用户文件。
 
 ## 与主项目文档对齐
 

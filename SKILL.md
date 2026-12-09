@@ -35,7 +35,8 @@ HTTP 默认支持，适用于用户的实验室内网；HTTP 会明文传输凭�
 ## 容器环境与存储
 
 - 每个资源是独立的 enroot/pyxis 容器；代码、训练、调试和软件环境都在容器内运行。平台不提供容器内 Docker/Podman 或 Docker socket；需要外部 Docker 镜像时，由管理员用 `enroot import` 转成 `.sqsh`。
-- **平台基础镜像已预装 Miniconda，位置是 `/opt/miniconda3`。不要在 home 或挂载存储里重装 Conda。** 新版 SSH 交互登录默认激活 base；旧镜像和非交互命令显式初始化：
+- **所有平台镜像（公共镜像，以及由它们保存的个人镜像）都已装好 Miniconda，位置是 `/opt/miniconda3`。不要在 home 或挂载存储里重装 Conda。**
+- **只有交互式 shell 能直接用 `conda`。** SSH 登录后的交互终端会自动初始化并激活 base；非交互 shell（`ssh 主机 '命令'`、`orbit jobs submit` 的指令、脚本、IDE 远程执行的命令）不读这些初始化文件，`conda` 和 base 的 `python` 不一定在 PATH，看起来像「没有 conda」。这时先初始化再激活，或直接用环境的绝对路径（如 `/opt/miniconda3/envs/myenv/bin/python train.py`）：
 
 ```bash
 source /opt/miniconda3/etc/profile.d/conda.sh
@@ -44,15 +45,17 @@ conda create -p /opt/miniconda3/envs/myenv python=3.11
 conda activate /opt/miniconda3/envs/myenv
 ```
 
-- **Conda 环境建在容器 rootfs 的 `/opt/miniconda3/envs/<环境名>` 下。** 不要放在 `/share/home/<用户名>`、`/data`、`/mnt/nas` 等挂载存储路径；挂载的数据不包含在保存的个人镜像里。基础镜像的包缓存位于 `/tmp/conda-pkgs`；保存前可用 `conda clean -afy` 清理缓存，减少镜像体积。
+- **Conda 环境建在容器 rootfs 的 `/opt/miniconda3/envs/<环境名>` 下。** 不要放在家目录、NAS、节点本地目录等挂载存储路径；挂载的数据不包含在保存的个人镜像里。基础镜像的包缓存位于 `/tmp/conda-pkgs`；保存前可用 `conda clean -afy` 清理缓存，减少镜像体积。
 - 安装完依赖后，用 `orbit images save --instance ID --name NAME --json` 保存个人镜像，并等 `orbit instances wait ID --until saved --timeout 1800 --json` 成功。之后选择该个人镜像创建资源即可复用环境。镜像保存不包含运行中的进程、内存或挂载数据。
-- 日常使用普通用户。安装系统包/CUDA toolkit 时，在容器内执行 `unshare -Ur --map-root-user bash`，再运行 `apt-get update` / `apt-get install ...`；`whoami` 显示的 root 仅限用户命名空间，不是宿主机 root，`exit` 返回普通用户。新基础镜像的 `su` 函数也是该命名空间的便捷包装；不要索取 root 密码或依赖传统 setuid `su` / `sudo`。
+- 日常使用普通用户。需要 root（如 `apt-get install`、安装 CUDA toolkit）时，**在 SSH 登录后的交互终端里直接输入 `su`，不需要密码**，`exit` 回到普通用户。这个 `su` 是镜像提供的 shell 函数，只在交互式 shell 里有；非交互命令和脚本里用等价的 `unshare -Ur --map-root-user bash -c '命令'`。得到的 root 仅限容器内的用户命名空间，不是宿主机 root。不要索取 root 密码，也不要依赖传统 setuid `su` / `sudo`。
 - 普通用户的 `apt-get update` 可能成功，因为展开的 rootfs 归用户所有；安装包所用的 `dpkg` 仍需上述 root shell。
-- `/share/home/<用户名>` 只放代码和小型配置，计入 NFS 配额；大型数据集、checkpoint 和大量结果使用站点提供的存储，数据优先从只读 NAS `/mnt/nas/...` 直接读取，不要整份复制到 home，也不要塞进容器 rootfs。
-- 部分节点（如 4090、pro6000）在容器内挂载本地缓存盘 `/data`：读写快、只在本节点有效、不备份，长期未访问的文件会被自动清理；要复用同一份缓存需用 `--node` 指定同一节点。
-- 某台 NAS 不可用时，申请仍会成功，但对应 `/mnt/nas/...` 目录本次不挂载：创建结果的 `skipped_mounts` 和 `orbit instances logs ID` 的门户事件会列出这些目录，NAS 恢复后重新启动即可。
-- 每人在每台节点上所有容器的根目录合计有空间上限，写满报 `Disk quota exceeded`；大文件放 `/data`、NAS 或家目录。
-- 个人镜像有单个大小上限和每人个数上限（由管理员设置，默认 30 GiB、10 个；满额后只能覆盖同名镜像，先删除不用的镜像）。**到期自动保存默认关闭，到期直接停机**，门户会在到期前约 1 小时飞书提醒。需要保留环境时提前手动保存，不要指望退出 CLI、停机或重启会保留未保存的环境修改。
+- **具体目录以文末「本集群的目录与网络」为准。** 那一节由门户按当前配置生成，列出容器里每个目录的读写权限、哪些节点有、用途和清理规则，以及各节点的网速；与本节通用说明冲突时以它为准。没有这一节（skill 不是从门户安装的）时，请用户执行 `orbit skill update`，或看门户快速入门「运行环境与存储」，也可以在容器里用 `mount`、`df -h` 核对；不要猜目录是否可写。
+- 存放原则：代码、配置和重要结果放家目录 `/share/home/<用户名>`（长期保存、所有节点同一份、计入配额）；数据集从只读 NAS 目录直接读取，不要整份复制到家目录，也不要塞进容器根目录；反复读的热数据和临时输出放节点本地可读写目录（如有），用 `--node` 固定同一节点复用；大型中间结果放可读写的共享目录（如有），先确认清理约定。
+- 容器里的 `/tmp` 在内存里（tmpfs），占用作业内存、停机即丢失，只放小的临时文件；基础镜像的 Conda 包缓存 `/tmp/conda-pkgs` 同样占内存，装完大量包后用 `conda clean -afy` 释放。
+- 家目录和 NAS 都经网络读写，速度受节点网卡限制。需要大量读 NAS 的任务，先看文末网速表，优先用 `--node` 选高速节点，或先复制到节点本地目录；不要假定各节点读数据一样快。
+- 某台 NAS 不可用时，申请仍会成功，但对应目录本次不挂载：创建结果的 `skipped_mounts` 和 `orbit instances logs ID` 的门户事件会列出这些目录，NAS 恢复后重新启动即可。
+- 每人在每台节点上所有容器的根目录合计有空间上限，写满报 `Disk quota exceeded`；大文件放家目录、NAS 或节点本地目录。
+- 个人镜像有单个大小上限和每人个数上限（数值见文末；满额后只能覆盖同名镜像，先删除不用的镜像）。**到期自动保存默认关闭，到期直接停机**，门户会在到期前约 1 小时飞书提醒。需要保留环境时提前手动保存，不要指望退出 CLI、停机或重启会保留未保存的环境修改。
 
 ## 查询与申请
 
@@ -82,7 +85,7 @@ orbit instances wait ID --until terminal --timeout 秒数 --json
 orbit instances logs ID --lines 300 --json
 ```
 
-指令在所选镜像里用 bash 执行，任意一条失败立即停止，执行完自动结束；也可用 `--command '指令'` 或 `--command-file -`（标准输入）。最多 8000 个字符，长脚本放家目录、指令里只写 `bash 路径`。作业没有 SSH、不占端口、不能保存镜像，结果写到家目录、NAS 或 `/data`；`instances show` 显示退出码。要重新运行就再次 `jobs submit`。
+指令在所选镜像里用非交互 bash 执行（`conda` 不在 PATH，`su` 不可用：先 `source /opt/miniconda3/etc/profile.d/conda.sh && conda activate 环境`，或用环境的绝对路径），任意一条失败立即停止，执行完自动结束；也可用 `--command '指令'` 或 `--command-file -`（标准输入）。最多 8000 个字符，长脚本放家目录、指令里只写 `bash 路径`。作业没有 SSH、不占端口、不能保存镜像，结果写到家目录、NAS 或 `/data`；`instances show` 显示退出码。要重新运行就再次 `jobs submit`。
 
 后续操作使用创建结果中的门户实例 **id**，不是 Slurm `job_id`：
 
