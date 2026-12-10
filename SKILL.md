@@ -7,6 +7,8 @@ description: 安装和使用 OrbitCluster 用户终端，查看集群 GPU 余量
 
 OrbitCluster 用户命令是 `orbit`，供用户与 agent 调用；没有 TUI，也不提供管理员能力。
 
+**操作集群前先读门户发布的最新版本说明。** 本文件可能是旧副本，文末「本集群的目录、网络与使用规则」也只在从门户安装的副本里才有、而且随管理员设置变化。每次开始操作集群前运行 `orbit skill show`（CLI 0.8.0+），完整阅读输出；它与本文件不一致时以它为准。`orbit skill show` 只读不写，不需要登录；门户暂时连不上时它会打印本机副本并注明可能不是最新版。
+
 ## 安装与认证
 
 先检查 `orbit --version`，命令不在 PATH 时检查 `~/.local/bin/orbit`；原生 Windows 默认 `%LOCALAPPDATA%\OrbitCluster\bin\orbit.exe`。客户端独立运行，无需 Python、pip、Git 或 Go。
@@ -26,7 +28,7 @@ macOS/Linux 示例，替换为用户提供的真实地址：
 
 HTTP 默认支持，适用于用户的实验室内网；HTTP 会明文传输凭证。HTTPS 正常校验证书，内部 CA 使用 `--ca-bundle '/本机证书路径'`，不跳过验证。安装器显示进度并校验 SHA256；下载缺包或失败时报告问题，不回退到 Git/Python 安装。服务器需要部署现有终端 API 和客户端发布包，skill 不代替管理员改配置。
 
-本说明对应 CLI 0.7.0；`orbit --version` 更低时先请用户 `orbit update`。`jobs submit`、`images publish`、`status`、`queue` 等命令在旧版里不存在。验证码登录需要 CLI 0.5.0+，具体先看 `orbit login --help`；旧门户不支持终端验证码接口时请维护者升级，不回退到密码登录。
+本说明对应 CLI 0.8.0；`orbit --version` 更低时先请用户 `orbit update`。`skill show`、`jobs submit`、`images publish`、`status`、`queue` 等命令在旧版里不存在；没有 `skill show` 时先读本机安装的这份说明。验证码登录需要 CLI 0.5.0+，具体先看 `orbit login --help`；旧门户不支持终端验证码接口时请维护者升级，不回退到密码登录。
 
 登录由用户本人在真实终端执行 `orbit login --username 用户名`：请求发送飞书验证码，再隐藏输入四位验证码。受控分步流程先 `orbit login --username 用户名 --send-code`，收到验证码后用 `--code-stdin` 验证已有验证码；不要把验证码放进命令行或聊天。不要再要求密码；不读取、复制或输出 `auth.json`，不使用浏览器 Cookie。
 
