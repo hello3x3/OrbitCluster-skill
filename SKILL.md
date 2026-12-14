@@ -1,6 +1,6 @@
 ---
 name: orbitcluster
-description: 安装和使用 OrbitCluster 用户终端，查看集群 GPU 余量与自己的申请排队状态、申请资源、连接容器、查看日志和管理个人镜像。适用于用户要求通过 orbit CLI 或 agent 操作 OrbitCluster 的任务，不用于集群管理员配置。
+description: 安装和使用 OrbitCluster 用户终端，查看集群 GPU 余量与自己的申请排队状态、申请资源、连接容器、查看日志、不起容器查看和传输家目录/NAS 文件、管理个人镜像。适用于用户要求通过 orbit CLI 或 agent 操作 OrbitCluster 的任务，不用于集群管理员配置。
 ---
 
 # OrbitCluster 用户终端
@@ -28,7 +28,7 @@ macOS/Linux 示例，替换为用户提供的真实地址：
 
 HTTP 默认支持，适用于用户的实验室内网；HTTP 会明文传输凭证。HTTPS 正常校验证书，内部 CA 使用 `--ca-bundle '/本机证书路径'`，不跳过验证。安装器显示进度并校验 SHA256；下载缺包或失败时报告问题，不回退到 Git/Python 安装。服务器需要部署现有终端 API 和客户端发布包，skill 不代替管理员改配置。
 
-本说明对应 CLI 0.8.0；`orbit --version` 更低时先请用户 `orbit update`。`skill show`、`jobs submit`、`images publish`、`status`、`queue` 等命令在旧版里不存在；没有 `skill show` 时先读本机安装的这份说明。验证码登录需要 CLI 0.5.0+，具体先看 `orbit login --help`；旧门户不支持终端验证码接口时请维护者升级，不回退到密码登录。
+本说明对应 CLI 0.9.0；`orbit --version` 更低时先请用户 `orbit update`。`files`、`skill show`、`jobs submit`、`images publish`、`status`、`queue` 等命令在旧版里不存在；没有 `skill show` 时先读本机安装的这份说明。验证码登录需要 CLI 0.5.0+，具体先看 `orbit login --help`；旧门户不支持终端验证码接口时请维护者升级，不回退到密码登录。
 
 登录由用户本人在真实终端执行 `orbit login --username 用户名`：请求发送飞书验证码，再隐藏输入四位验证码。受控分步流程先 `orbit login --username 用户名 --send-code`，收到验证码后用 `--code-stdin` 验证已有验证码；不要把验证码放进命令行或聊天。不要再要求密码；不读取、复制或输出 `auth.json`，不使用浏览器 Cookie。
 
@@ -90,6 +90,26 @@ orbit instances logs ID --lines 300 --json
 ```
 
 指令在所选镜像里用非交互 bash 执行（`conda` 不在 PATH，`su` 不可用：先 `source /opt/miniconda3/etc/profile.d/conda.sh && conda activate 环境`，或用环境的绝对路径），任意一条失败立即停止，执行完自动结束；也可用 `--command '指令'` 或 `--command-file -`（标准输入）。最多 8000 个字符，长脚本放家目录、指令里只写 `bash 路径`。作业没有 SSH、不占端口、不能保存镜像，结果写到家目录、NAS 或 `/data`；`instances show` 显示退出码。要重新运行就再次 `jobs submit`。
+
+## 查看和传输文件（不用起容器）
+
+看日志、看结果、传脚本、建目录这类只读写文件的事，**不要为此申请 CPU 资源或提交作业**：每次都要解包整个镜像、排队启动，又慢又占节点磁盘，还会拖慢别人的 GPU 作业启动。用 `orbit files`（CLI 0.9.0+）经门户直接读写家目录和 NAS：
+
+```bash
+orbit files roots --json                         # 能访问哪些目录、是否可写
+orbit files ls ~/project --json
+orbit files tail ~/project/train.log --lines 200
+orbit files cat /mnt/nas/share/某目录/config.yaml
+orbit files put run.sh ~/project/ --json          # 远程路径以 / 结尾时沿用本地文件名
+orbit files get ~/project/results.csv ./ --json
+orbit files mkdir /mnt/nas/scratch/用户名/exp1 --json
+```
+
+- 以用户自己的身份读写，权限和容器里相同；远程路径写绝对路径或 `~/`（家目录）。
+- 只能访问家目录和 `files roots` 列出的 NAS 目录；计算节点本地盘（如 `/data`）只在节点上，看不到。
+- 单个文件上传、下载上限 20 MiB，`cat` 最多显示开头 2 MiB；数据集、权重等大文件和批量复制仍在容器里用 `cp`/`rsync`。
+- 上传默认不覆盖同名文件；`--force` 覆盖用户已有文件前先确认用户同意。`get` 默认也不覆盖本地文件。没有删除命令，删除在容器里做。
+- 作业输出用 `orbit instances logs ID`；已经有运行中的容器时，在那个容器里查看即可，不要另起作业。门户较旧、没有这个接口时，才退回到已有容器里操作。
 
 后续操作使用创建结果中的门户实例 **id**，不是 Slurm `job_id`：
 
